@@ -1,0 +1,64 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Theme tokens — dark is the default (matches the app's original look
+   unchanged), [data-theme="light"] on <html> overrides them for light mode.
+   theme/tokens.js exports var(--name) strings that reference these, so
+   every component that already uses BG/TEXT/CARD/etc. from tokens.js
+   switches automatically — no per-component changes needed for those. */
+:root {
+  --bg: #0F1115;
+  --bg-soft: #16181D;
+  --card: #1A1C21;
+  --card-border: rgba(255,255,255,0.08);
+  --blue: #1E9E5A;
+  --green: #D4A72C;
+  --text: #EDEDEC;
+  --subtext: #9A9B98;
+
+  /* Subtle surface overlays (hover states, faint fills, thin borders) —
+     dark theme lightens a dark surface, so these are white-based. */
+  --overlay-2: rgba(255,255,255,0.02);
+  --overlay-3: rgba(255,255,255,0.03);
+  --overlay-4: rgba(255,255,255,0.04);
+  --overlay-5: rgba(255,255,255,0.05);
+  --overlay-6: rgba(255,255,255,0.06);
+  --overlay-7: rgba(255,255,255,0.07);
+  --overlay-8: rgba(255,255,255,0.08);
+  --overlay-10: rgba(255,255,255,0.1);
+
+  /* Translucent, blurred version of --bg — used for sticky headers that
+     blend into content scrolling underneath them. */
+  --bg-translucent: rgba(15,17,21,0.85);
+}
+
+[data-theme="light"] {
+  --bg: #F7F7F5;
+  --bg-soft: #EFEFEC;
+  --card: #FFFFFF;
+  --card-border: rgba(0,0,0,0.1);
+  --blue: #1E9E5A;
+  --green: #A67C00;
+  --text: #16181D;
+  --subtext: #6B6D6A;
+
+  /* Same overlay ladder, but black-based — darkens a light surface
+     instead of lightening a dark one. */
+  --overlay-2: rgba(0,0,0,0.02);
+  --overlay-3: rgba(0,0,0,0.03);
+  --overlay-4: rgba(0,0,0,0.04);
+  --overlay-5: rgba(0,0,0,0.05);
+  --overlay-6: rgba(0,0,0,0.06);
+  --overlay-7: rgba(0,0,0,0.07);
+  --overlay-8: rgba(0,0,0,0.08);
+  --overlay-10: rgba(0,0,0,0.1);
+
+  --bg-translucent: rgba(247,247,245,0.85);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  transition: background-color 0.2s ease;
+}
