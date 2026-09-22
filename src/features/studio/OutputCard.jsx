@@ -75,7 +75,22 @@ export const OutputCard = React.memo(function OutputCard({ post, index, onChange
             disabled={anyRegenerating && !regenerating}
           />
           <IconButton icon={Bookmark} label="Save" onClick={() => onSave(index)} active={saved} />
-          <IconButton icon={Heart} label="Favourite" onClick={() => onFavorite(index)} active={favorited} />
+          <IconButton
+            icon={() => (
+              <motion.span
+                key={favorited ? "on" : "off"}
+                initial={favorited ? { scale: 0.5 } : false}
+                animate={{ scale: 1 }}
+                transition={{ type: "spring", stiffness: 500, damping: 14 }}
+                style={{ display: "flex" }}
+              >
+                <Heart size={14} fill={favorited ? "currentColor" : "none"} />
+              </motion.span>
+            )}
+            label="Favourite"
+            onClick={() => onFavorite(index)}
+            active={favorited}
+          />
         </div>
         <IconButton icon={Share2} label="Share" onClick={handleCopy} />
       </div>

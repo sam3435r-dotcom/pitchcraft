@@ -41,7 +41,6 @@ export function StudioView() {
   const [prompt, setPrompt] = useState("");
   const [thinkingIdx, setThinkingIdx] = useState(0);
   const [results, setResults] = useState([]);
-  const [savedSet, setSavedSet] = useState(() => new Set());
   const [regeneratingIdx, setRegeneratingIdx] = useState(null);
   const [apiError, setApiError] = useState(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -242,7 +241,6 @@ export function StudioView() {
     const built = finalPosts.map((t, i) => liveResults[i] || { id: nextId(), text: t, edited: false });
 
     setResults(built);
-    setSavedSet(new Set());
     setStreamingIdx(null);
     setStreamingText("");
     setEngineMode(live ? "live" : error ? "error" : "simulated");
@@ -304,7 +302,14 @@ export function StudioView() {
   }
 
   function toggleSaved(index) {
-    setSavedSet((prev) => { const next = new Set(prev); next.has(index) ? next.delete(index) : next.add(index); return next; });
+    const post = results[index];
+    if (!post) return;
+    const existing = savedPrompts.find((p) => p.text === post.text);
+    if (existing) {
+      removeSavedPrompt(existing.id);
+    } else {
+      addSavedPrompt(post.text);
+    }
   }
 
   function toggleFavorite(index) {
@@ -316,14 +321,12 @@ export function StudioView() {
   function clearAll() {
     setResults([]);
     setPrompt("");
-    setSavedSet(new Set());
   }
 
   function restoreHistory(entry) {
     setActiveCategory(entry.categoryId);
     setPrompt(entry.input);
     setResults(entry.posts.map((t) => ({ id: nextId(), text: t, edited: false })));
-    setSavedSet(new Set());
     setTimeout(() => outputRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
   }
 
@@ -577,7 +580,7 @@ export function StudioView() {
               {results.map((post, i) => (
                 <OutputCard
                   key={post.id} post={post} index={i}
-                  saved={savedSet.has(i)} favorited={favoritedIds.has(post.id)}
+                  saved={savedPrompts.some((p) => p.text === post.text)} favorited={favoritedIds.has(post.id)}
                   onChange={editPost} onSave={toggleSaved} onFavorite={toggleFavorite}
                   onRegenerate={regenerateOne} regenerating={regeneratingIdx === i} anyRegenerating={regeneratingIdx !== null}
                   onCopied={() => showToast("Copied to clipboard.", "success")}
