@@ -71,6 +71,13 @@ function clearCachedUsage(userId) {
 // back to whatever's actually in the database — which can mean "Subscribe"
 // appears to un-subscribe itself. This mirrors it into localStorage so the
 // plan the user actually chose survives regardless of the DB round-trip.
+// Accounts in this list always get Pro access, regardless of the
+// subscription table — for the app owner's own account (and, optionally,
+// a couple of test accounts) to use without hitting trial limits or going
+// through the (currently non-functional, waitlist-only) Subscribe flow.
+// Matched case-insensitively against the logged-in user's email.
+const OWNER_EMAILS = ["sam3435r@gmail.com"];
+
 const SUBSCRIPTION_CACHE_PREFIX = "fc_subscription_cache_";
 function readCachedSubscription(userId) {
   if (!userId) return null;
@@ -238,7 +245,7 @@ export default function FootballCreatorAIStudio() {
   }, []);
   const dismissToast = (id) => setToasts((t) => t.filter((x) => x.id !== id));
 
-  const isPro = subscription.plan === "pro";
+  const isPro = subscription.plan === "pro" || OWNER_EMAILS.includes((session?.email || "").toLowerCase());
 
   function canUse(bucket) {
     if (isPro) return true;
