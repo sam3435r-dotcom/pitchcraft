@@ -60,7 +60,7 @@ export function StudioView() {
   const [newsNote, setNewsNote] = useState(null);
   const [newsLoading, setNewsLoading] = useState(false);
   const [newsError, setNewsError] = useState(null);
-  const [useNewsContext, setUseNewsContext] = useState(true);
+  const [useNewsContext, setUseNewsContext] = useState(false);
 
   // Upcoming Fixtures: real data from football-data.org (via /api/fixtures),
   // replacing what used to be a hardcoded, never-changing match list.
