@@ -5,22 +5,24 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  X, Crown, Check, ArrowRight
+  X, Crown, Check, ArrowRight, Mail
 } from "lucide-react";
 import { useApp } from "../../core/AppContext.jsx";
 import { useEscapeKey } from "../../lib/hooks.js";
+import { FormField } from "../../components/FormField.jsx";
 import { BG_SOFT, SUBTEXT, gradBtn, gradText, TEXT, GREEN } from "../../theme/tokens.js";
 import { PRO_BENEFITS } from "./paddleService.js";
 
 export function UpgradeModal({ open, onClose }) {
-  const { joinProWaitlist } = useApp();
+  const { joinProWaitlist, user } = useApp();
   const [loading, setLoading] = useState(false);
+  const [email, setEmail] = useState(user?.email || "");
   useEscapeKey(open, onClose);
   if (!open) return null;
 
   async function handleJoinWaitlist() {
     setLoading(true);
-    await joinProWaitlist();
+    await joinProWaitlist(email.trim() || user?.email);
     setLoading(false);
     onClose();
   }
@@ -49,6 +51,12 @@ export function UpgradeModal({ open, onClose }) {
                 <Check size={14} style={{ color: GREEN }} className="shrink-0" /> {b}
               </div>
             ))}
+          </div>
+          <div className="relative mb-4">
+            <FormField
+              icon={Mail} label="Email for the notification" type="email"
+              value={email} onChange={setEmail} placeholder="you@example.com"
+            />
           </div>
           <button
             onClick={handleJoinWaitlist} disabled={loading}

@@ -33,7 +33,7 @@ export function StudioView() {
     history, addHistoryEntry, removeHistoryEntry,
     favorites, toggleFavoritePost,
     savedPrompts, addSavedPrompt, removeSavedPrompt,
-    canUse, consumeUsage, openUpgradeModal, showToast,
+    canUse, consumeUsage, openUpgradeModal, showToast, trackEvent,
     pendingRestore, setPendingRestore,
   } = useApp();
 
@@ -245,6 +245,7 @@ export function StudioView() {
     setStreamingText("");
     setEngineMode(live ? "live" : error ? "error" : "simulated");
     setIsGenerating(false);
+    trackEvent("generation_completed", { category: activeCategory, mode: live ? "live" : error ? "error" : "simulated", count: built.length });
 
     if (built.length > 0) {
       await consumeUsage(bucket);
@@ -259,7 +260,7 @@ export function StudioView() {
       addHistoryEntry(entry);
     }
     setTimeout(() => outputRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
-  }, [prompt, activeCategory, activeCatObj, apiKey, groqModel, canUse, consumeUsage, openUpgradeModal, setEngineMode, setIsGenerating, addHistoryEntry, setShowApiConfig, showToast, useNewsContext, newsArticles, newsError]);
+  }, [prompt, activeCategory, activeCatObj, apiKey, groqModel, canUse, consumeUsage, openUpgradeModal, setEngineMode, setIsGenerating, addHistoryEntry, setShowApiConfig, showToast, useNewsContext, newsArticles, newsError, trackEvent]);
 
   function cancelGenerate() {
     abortControllerRef.current?.abort();

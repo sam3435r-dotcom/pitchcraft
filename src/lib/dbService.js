@@ -102,4 +102,30 @@ export const dbService = {
   async removeFavorite(accessToken, clientPostId) {
     await restFetch(`/favorites?client_post_id=eq.${clientPostId}`, { method: "DELETE", accessToken });
   },
+
+  // ---- waitlist ----
+  // Separate table from `subscriptions` — a waitlist signup isn't a
+  // subscription state, it's interest in one that doesn't exist yet, and
+  // forcing it into the subscriptions table risked silently violating a
+  // schema constraint there. This table exists purely to reliably capture
+  // an email to notify once real billing is live.
+  async joinWaitlist(accessToken, userId, email) {
+    const rows = await restFetch(`/waitlist`, {
+      method: "POST", accessToken, prefer: "return=representation",
+      body: { user_id: userId, email },
+    });
+    return rows?.[0] || null;
+  },
+
+  // ---- analytics_events ----
+  // Lightweight funnel tracking (signup, login, generation, waitlist join)
+  // so the launch produces real usage data, not just impressions. Read via
+  // Supabase's own SQL editor (service role bypasses RLS) — there's no
+  // in-app dashboard for this data.
+  async logEvent(accessToken, userId, eventName, metadata) {
+    await restFetch(`/analytics_events`, {
+      method: "POST", accessToken,
+      body: { user_id: userId, event_name: eventName, metadata: metadata || null },
+    });
+  },
 };

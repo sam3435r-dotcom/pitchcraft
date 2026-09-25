@@ -78,6 +78,19 @@ function clearCachedUsage(userId) {
 // Matched case-insensitively against the logged-in user's email.
 const OWNER_EMAILS = ["sam3435r@gmail.com"];
 
+// Fire-and-forget analytics write, usable with an explicit token/userId —
+// needed right after login/signup, before those values have made it into
+// React state yet. Never throws; a failed analytics write should never be
+// visible to the user or break the feature it's attached to.
+async function logAnalyticsEvent(accessToken, userId, eventName, metadata) {
+  if (!accessToken || !userId) return;
+  try {
+    await dbService.logEvent(accessToken, userId, eventName, metadata || null);
+  } catch (err) {
+    console.error(`Failed to log analytics event "${eventName}":`, err);
+  }
+}
+
 const SUBSCRIPTION_CACHE_PREFIX = "fc_subscription_cache_";
 function readCachedSubscription(userId) {
   if (!userId) return null;
@@ -144,6 +157,14 @@ export default function FootballCreatorAIStudio() {
   }, [theme]);
   function toggleTheme() {
     setTheme((t) => (t === "dark" ? "light" : "dark"));
+  }
+
+  // Closure-based version of logAnalyticsEvent, for call sites where a full
+  // session already exists (generation, waitlist join, etc.) — reads
+  // accessToken/session from current state rather than needing them passed
+  // in explicitly.
+  function trackEvent(eventName, metadata) {
+    logAnalyticsEvent(accessToken, session?.id, eventName, metadata);
   }
 
   // Lightweight URL routing for the public legal pages only — the rest of
@@ -287,19 +308,20 @@ export default function FootballCreatorAIStudio() {
     }
     showToast("Welcome to Pro! Unlimited generations unlocked.", "success");
   }
-  async function joinProWaitlist() {
+  async function joinProWaitlist(email) {
     // Pro isn't wired up to real payments yet (see paddleService.js) — this
     // just records interest instead of silently granting free unlimited
     // access the way calling startCheckout() directly would. Swap this for
     // real Paddle checkout once billing is ready; startCheckout() above is
     // left as-is for that.
-    console.log(`[Pitchcraft] Pro waitlist interest — user ${session?.id || "unknown"}`);
+    const notifyEmail = (email || session?.email || "").trim();
     try {
-      await dbService.updateSubscription(accessToken, session.id, { plan: "trial", status: "waitlisted" });
+      await dbService.joinWaitlist(accessToken, session.id, notifyEmail);
     } catch (err) {
       console.error("Failed to record waitlist interest:", err);
     }
-    showToast("You're on the list! We'll email you when Pro is ready.", "success");
+    trackEvent("waitlist_joined", { email: notifyEmail });
+    showToast(`You're on the list! We'll email ${notifyEmail} when Pro is ready.`, "success");
   }
   async function cancelSubscription() {
     await billingService.cancelSubscription();
@@ -543,7 +565,7 @@ export default function FootballCreatorAIStudio() {
   const ctxValue = {
     user: session, logout: handleLogout, accessToken,
     usage, canUse, consumeUsage, isPro,
-    subscription, startCheckout, joinProWaitlist, cancelSubscription,
+    subscription, startCheckout, joinProWaitlist, cancelSubscription, trackEvent,
     showUpgradeModal, openUpgradeModal: () => setShowUpgradeModal(true), closeUpgradeModal: () => setShowUpgradeModal(false),
     history, addHistoryEntry, removeHistoryEntry,
     favorites, toggleFavoritePost,
@@ -575,7 +597,10 @@ export default function FootballCreatorAIStudio() {
       <AuthShell subtitle={authView === "login" ? "New here? Create a free account to get started." : undefined} onNavigate={navigateTo} theme={theme} onToggleTheme={toggleTheme}>
         {authView === "login" && (
           <LoginForm
-            onSuccess={applySession}
+            onSuccess={(result) => {
+              logAnalyticsEvent(result.accessToken, result.user?.id, "login_completed", null);
+              applySession(result);
+            }}
             onUnverified={({ email, password }) => {
               setSession({ id: null, email, fullName: email.split("@")[0], verified: false, role: "user", createdAt: null });
               setPendingCredentials({ email, password });
@@ -586,8 +611,13 @@ export default function FootballCreatorAIStudio() {
         {authView === "signup" && (
           <SignUpForm
             onSuccess={(result) => {
-              if (result.user.verified && result.accessToken) applySession(result);
-              else { setSession(result.user); setPendingCredentials({ email: result.email, password: result.password }); }
+              if (result.user.verified && result.accessToken) {
+                logAnalyticsEvent(result.accessToken, result.user.id, "signup_completed", null);
+                applySession(result);
+              } else {
+                setSession(result.user);
+                setPendingCredentials({ email: result.email, password: result.password });
+              }
             }}
             goTo={setAuthView}
           />
