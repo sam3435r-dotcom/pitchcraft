@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { motion } from "framer-motion";
+import { HAS_BUILT_IN_KEY } from "../../lib/builtInKey.js";
 import { glassCard, SUBTEXT, TEXT, CARD, CARD_BORDER, BLUE, OVERLAY_5, gradBtn } from "../../theme/tokens.js";
 
 // ---------------------------------------------------------------------------
@@ -55,15 +56,25 @@ const STEPS = [
     text: "Your AI workspace for creating football content faster.",
     targets: null,
   },
-  {
-    id: "api-key",
-    title: "Connect your Groq API key 🔑",
-    text: "PitchCraft uses Groq to generate your football content. Add your own Groq API key to enable AI generation.",
-    hint: "Paste it in the API Configuration box. You can reopen it anytime with the ⚙ icon at the top.",
-    targets: ["api-config"],
-    toStudio: true,
-    openApiConfig: true,
-  },
+  HAS_BUILT_IN_KEY
+    ? {
+        // The site ships with its own Groq key, so users don't need one.
+        id: "api-key",
+        title: "Your AI is ready ✅",
+        text: "PitchCraft is already connected to Groq for you, so you can start generating right away.",
+        hint: "Have your own Groq API key? You can add it here as an optional extra.",
+        targets: ["api-config"],
+        toStudio: true,
+      }
+    : {
+        id: "api-key",
+        title: "Connect your Groq API key 🔑",
+        text: "PitchCraft uses Groq to generate your football content. Add your own Groq API key to enable AI generation.",
+        hint: "Paste it in the API Configuration box. You can reopen it anytime with the ⚙ icon at the top.",
+        targets: ["api-config"],
+        toStudio: true,
+        openApiConfig: true,
+      },
   {
     id: "studio",
     title: "Studio ✨",

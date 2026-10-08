@@ -7,26 +7,28 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   KeyRound, ChevronUp, ChevronDown, EyeOff, Eye, ShieldCheck
 } from "lucide-react";
+import { HAS_BUILT_IN_KEY } from "../../lib/builtInKey.js";
 import { GROQ_MODEL_OPTIONS } from "../../services/aiService.js";
 import { glassCard, GREEN, SUBTEXT, CARD_BORDER, TEXT, BG_SOFT, BLUE, OVERLAY_3 } from "../../theme/tokens.js";
 
 export function ApiConfigPanel({ apiKey, setApiKey, model, setModel, open, onToggle, connected }) {
   const [showKey, setShowKey] = useState(false);
+  const ready = connected || HAS_BUILT_IN_KEY;
   return (
     <section className="rounded-[20px] mb-8 overflow-hidden" style={glassCard}>
       <button onClick={onToggle} aria-expanded={open} className="w-full flex items-center justify-between px-5 py-4 md:px-6 transition-colors duration-200">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: connected ? "rgba(212,167,44,0.12)" : "rgba(251,191,36,0.12)" }}>
-            <KeyRound size={15} style={{ color: connected ? GREEN : "#FBBF24" }} />
+          <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: ready ? "rgba(212,167,44,0.12)" : "rgba(251,191,36,0.12)" }}>
+            <KeyRound size={15} style={{ color: ready ? GREEN : "#FBBF24" }} />
           </div>
           <div className="text-left">
             <div className="text-sm font-semibold flex items-center gap-2">
               API Configuration
-              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full" style={{ background: connected ? "rgba(212,167,44,0.12)" : "rgba(251,191,36,0.12)", color: connected ? GREEN : "#FBBF24" }}>
-                {connected ? "Groq connected" : "Key required"}
+              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full" style={{ background: ready ? "rgba(212,167,44,0.12)" : "rgba(251,191,36,0.12)", color: ready ? GREEN : "#FBBF24" }}>
+                {connected ? "Using your key" : HAS_BUILT_IN_KEY ? "Optional" : "Key required"}
               </span>
             </div>
-            <div className="text-xs" style={{ color: SUBTEXT }}>Powers every generation with the real Groq API</div>
+            <div className="text-xs" style={{ color: SUBTEXT }}>{HAS_BUILT_IN_KEY ? "PitchCraft AI is ready. Add your own Groq key only if you want to." : "Powers every generation with the real Groq API"}</div>
           </div>
         </div>
         {open ? <ChevronUp size={16} style={{ color: SUBTEXT }} /> : <ChevronDown size={16} style={{ color: SUBTEXT }} />}

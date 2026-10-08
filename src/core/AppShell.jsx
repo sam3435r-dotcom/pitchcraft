@@ -27,6 +27,7 @@ import { Footer } from "./Footer.jsx";
 import { UpgradeModal } from "../features/billing/UpgradeModal.jsx";
 import { ToastContainer } from "./ToastContainer.jsx";
 import { AppContext } from "./AppContext.jsx";
+import { HAS_BUILT_IN_KEY } from "../lib/builtInKey.js";
 import { OnboardingTour, hasCompletedTour, markTourCompleted, isNewAccount } from "../features/onboarding/OnboardingTour.jsx";
 
 // --- local usage cache -----------------------------------------------------
@@ -244,7 +245,7 @@ export default function FootballCreatorAIStudio() {
 
   const [apiKey, setApiKey] = useState("");
   const [groqModel, setGroqModel] = useState(GROQ_MODEL);
-  const [showApiConfig, setShowApiConfig] = useState(true);
+  const [showApiConfig, setShowApiConfig] = useState(!HAS_BUILT_IN_KEY);
   const [engineMode, setEngineMode] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [pendingRestore, setPendingRestore] = useState(null);
@@ -662,7 +663,7 @@ export default function FootballCreatorAIStudio() {
         </div>
         <TopNav
           activeView={activeView} setActiveView={setActiveView}
-          engineMode={engineMode} isGenerating={isGenerating} apiKeyPresent={!!apiKey.trim()}
+          engineMode={engineMode} isGenerating={isGenerating} apiKeyPresent={!!apiKey.trim() || HAS_BUILT_IN_KEY}
           onOpenApiConfig={() => { setActiveView("studio"); setShowApiConfig(true); }}
           user={session} isPro={isPro} onLogout={handleLogout}
           theme={theme} onToggleTheme={toggleTheme}
