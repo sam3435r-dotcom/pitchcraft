@@ -27,6 +27,7 @@ import { Footer } from "./Footer.jsx";
 import { UpgradeModal } from "../features/billing/UpgradeModal.jsx";
 import { ToastContainer } from "./ToastContainer.jsx";
 import { AppContext } from "./AppContext.jsx";
+import { OnboardingTour, hasCompletedTour, markTourCompleted, isNewAccount } from "../features/onboarding/OnboardingTour.jsx";
 
 // --- local usage cache -----------------------------------------------------
 // `usage` starts at 0/0/0 on every mount and is only overwritten once
@@ -248,6 +249,24 @@ export default function FootballCreatorAIStudio() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [pendingRestore, setPendingRestore] = useState(null);
   const [dbReady, setDbReady] = useState(false);
+
+  // First-time-user guided tour. Stores the id of the user the tour is open
+  // for (not just a boolean) so it can never carry over to a different
+  // account after logout/login. Completion is persisted per user id in
+  // localStorage (see features/onboarding/OnboardingTour.jsx).
+  const [tourFor, setTourFor] = useState(null);
+  useEffect(() => {
+    if (!session?.id || !session.verified || !dbReady) return;
+    if (hasCompletedTour(session.id)) return;
+    if (!isNewAccount(session.createdAt)) return;
+    if (history.length > 0) return; // already generated content -> not a first-time user
+    setTourFor(session.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.id, session?.verified, dbReady]);
+  function finishTour() {
+    markTourCompleted(session?.id);
+    setTourFor(null);
+  }
 
   // Real Supabase session tokens (kept in memory only — never persisted).
   const [accessToken, setAccessToken] = useState(null);
@@ -647,6 +666,7 @@ export default function FootballCreatorAIStudio() {
           onOpenApiConfig={() => { setActiveView("studio"); setShowApiConfig(true); }}
           user={session} isPro={isPro} onLogout={handleLogout}
           theme={theme} onToggleTheme={toggleTheme}
+          onStartTour={() => setTourFor(session.id)}
         />
         {activeView === "dashboard" && <DashboardPage setActiveView={setActiveView} />}
         {activeView === "studio" && <StudioView />}
@@ -655,6 +675,9 @@ export default function FootballCreatorAIStudio() {
         <Footer onNavigate={navigateTo} />
         <UpgradeModal open={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+        {tourFor === session.id && (
+          <OnboardingTour setActiveView={setActiveView} setShowApiConfig={setShowApiConfig} onFinish={finishTour} />
+        )}
       </div>
     </AppContext.Provider>
   );

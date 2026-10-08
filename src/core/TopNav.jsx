@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  LayoutDashboard, Sparkles, CreditCard, Settings, Crown, User, LogOut, Sun, Moon
+  LayoutDashboard, Sparkles, CreditCard, Settings, Crown, User, LogOut, Sun, Moon, HelpCircle
 } from "lucide-react";
 import { useEscapeKey } from "../lib/hooks.js";
 import { BLUE, GREEN, CARD_BORDER, gradBtn, gradText, SUBTEXT, glassCard, TEXT, OVERLAY_3, BG_TRANSLUCENT } from "../theme/tokens.js";
@@ -17,7 +17,7 @@ export const NAV_TABS = [
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
-export function TopNav({ activeView, setActiveView, engineMode, isGenerating, apiKeyPresent, onOpenApiConfig, user, isPro, onLogout, theme, onToggleTheme }) {
+export function TopNav({ activeView, setActiveView, engineMode, isGenerating, apiKeyPresent, onOpenApiConfig, user, isPro, onLogout, theme, onToggleTheme, onStartTour }) {
   const [menuOpen, setMenuOpen] = useState(false);
   useEscapeKey(menuOpen, () => setMenuOpen(false));
   const initials = (user.fullName || user.email || "U").split(" ").map((s) => s[0]).slice(0, 2).join("").toUpperCase();
@@ -55,7 +55,7 @@ export function TopNav({ activeView, setActiveView, engineMode, isGenerating, ap
             const active = activeView === t.id;
             return (
               <button
-                key={t.id} onClick={() => setActiveView(t.id)}
+                key={t.id} onClick={() => setActiveView(t.id)} data-tour={t.id === "studio" ? "nav-studio" : undefined}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-200"
                 style={{ background: active ? "rgba(30,158,90,0.15)" : "transparent", color: active ? BLUE : SUBTEXT }}
               >
@@ -81,6 +81,9 @@ export function TopNav({ activeView, setActiveView, engineMode, isGenerating, ap
           >
             {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
           </button>
+          {onStartTour && (
+            <button className="p-2 rounded-lg" style={{ color: SUBTEXT }} onClick={onStartTour} title="Take Tour" aria-label="Take Tour"><HelpCircle size={18} /></button>
+          )}
           <button className="p-2 rounded-lg" style={{ color: SUBTEXT }} onClick={onOpenApiConfig} title="API Configuration"><Settings size={18} /></button>
           <div className="relative">
             <button onClick={() => setMenuOpen((v) => !v)} className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs" style={{ backgroundImage: `linear-gradient(135deg, ${BLUE}, ${GREEN})`, color: "#0F1115" }}>
@@ -119,7 +122,7 @@ export function TopNav({ activeView, setActiveView, engineMode, isGenerating, ap
           const Icon = t.icon;
           const active = activeView === t.id;
           return (
-            <button key={t.id} onClick={() => setActiveView(t.id)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium shrink-0" style={{ background: active ? "rgba(30,158,90,0.15)" : "transparent", color: active ? BLUE : SUBTEXT }}>
+            <button key={t.id} onClick={() => setActiveView(t.id)} data-tour={t.id === "studio" ? "nav-studio" : undefined} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium shrink-0" style={{ background: active ? "rgba(30,158,90,0.15)" : "transparent", color: active ? BLUE : SUBTEXT }}>
               <Icon size={13} /> {t.label}
             </button>
           );

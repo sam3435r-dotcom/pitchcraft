@@ -376,7 +376,7 @@ export function StudioView() {
       <aside className="hidden lg:block">
         <div className="sticky top-24">
           <SectionLabel>Content Categories</SectionLabel>
-          <nav className="space-y-1">
+          <nav className="space-y-1" data-tour="categories">
             {CATEGORIES.map((c) => {
               const Icon = c.icon;
               const active = c.id === activeCategory;
@@ -427,8 +427,8 @@ export function StudioView() {
       {/* ---------------- MAIN ---------------- */}
       <main className="min-w-0">
         <div className="lg:hidden flex items-center gap-2 mb-4">
-          <button onClick={() => setMobileNavOpen(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium" style={{ ...glassCard, color: TEXT }}><Menu size={14} /> Categories</button>
-          <button onClick={() => setMobilePanelOpen(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium" style={{ ...glassCard, color: TEXT }}><TrendingUp size={14} /> Trending</button>
+          <button data-tour="categories" onClick={() => setMobileNavOpen(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium" style={{ ...glassCard, color: TEXT }}><Menu size={14} /> Categories</button>
+          <button data-tour="side-panel" onClick={() => setMobilePanelOpen(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium" style={{ ...glassCard, color: TEXT }}><TrendingUp size={14} /> Trending</button>
         </div>
 
         {/* HERO */}
@@ -456,7 +456,9 @@ export function StudioView() {
         </section>
 
         {/* API CONFIGURATION */}
-        <ApiConfigPanel apiKey={apiKey} setApiKey={setApiKey} model={groqModel} setModel={setGroqModel} open={showApiConfig} onToggle={() => setShowApiConfig((v) => !v)} connected={!!apiKey.trim()} />
+        <div data-tour="api-config">
+          <ApiConfigPanel apiKey={apiKey} setApiKey={setApiKey} model={groqModel} setModel={setGroqModel} open={showApiConfig} onToggle={() => setShowApiConfig((v) => !v)} connected={!!apiKey.trim()} />
+        </div>
 
         <NewsPanel
           open={showNewsPanel} onToggle={() => setShowNewsPanel((v) => !v)}
@@ -467,7 +469,7 @@ export function StudioView() {
         />
 
         {/* PROMPT BOX */}
-        <section className="rounded-[20px] p-5 md:p-6 mb-8" style={glassCard}>
+        <section data-tour="prompt" className="rounded-[20px] p-5 md:p-6 mb-8" style={glassCard}>
           <div className="flex items-center gap-2 mb-3">
             <activeCatObj.icon size={16} style={{ color: BLUE }} />
             <span className="text-sm font-semibold">{activeCatObj.label}</span>
@@ -510,7 +512,7 @@ export function StudioView() {
                   <XCircle size={16} /> Cancel
                 </button>
               ) : null}
-              <button onClick={() => runGenerate()} disabled={isGenerating} className="px-6 py-2.5 rounded-xl font-semibold text-sm text-white flex items-center gap-2 transition-transform hover:scale-[1.03] active:scale-[0.98] disabled:opacity-70" style={gradBtn}>
+              <button data-tour="generate" onClick={() => runGenerate()} disabled={isGenerating} className="px-6 py-2.5 rounded-xl font-semibold text-sm text-white flex items-center gap-2 transition-transform hover:scale-[1.03] active:scale-[0.98] disabled:opacity-70" style={gradBtn}>
                 {isGenerating ? (
                   <>
                     <motion.span animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.9, ease: "linear" }} style={{ display: "flex" }}><RefreshCw size={16} /></motion.span>
@@ -632,18 +634,20 @@ export function StudioView() {
       {/* ---------------- RIGHT PANEL (desktop) ---------------- */}
       <aside className="hidden lg:block">
         <div className="sticky top-24 space-y-6 max-h-[calc(100vh-7rem)] overflow-y-auto pr-1">
-          <HistoryPanel history={history} onRestore={restoreHistory} onDelete={deleteHistoryEntry} />
+          <div data-tour="history"><HistoryPanel history={history} onRestore={restoreHistory} onDelete={deleteHistoryEntry} /></div>
           {favorites.length > 0 && <PanelBlock icon={Heart} title="Favorites" items={favorites.map((f) => f.text)} accent={GREEN} />}
           <PanelBlock icon={TrendingUp} title="Matchday Trending Clubs" items={trendingClubs} accent={BLUE} emptyText={trendingClubsEmptyText} />
           <PanelBlock icon={Repeat} title="Transfer Rumours" items={transferRumours} accent={GREEN} emptyText={transferRumoursEmptyText} />
           <PanelBlock icon={CalendarDays} title="Upcoming Fixtures" items={fixtureLabels} accent={BLUE} emptyText={fixturesEmptyText} />
           <PanelBlock icon={Hash} title="Popular Hashtags" items={HASHTAGS} accent={GREEN} pill onItemClick={insertHashtag} />
-          <PanelBlock
-            icon={Bookmark} title="Saved Prompts" items={savedPrompts} accent={BLUE}
-            onItemClick={(p) => { setPrompt(p); document.getElementById("prompt-box")?.focus(); }}
-            onItemDelete={removeSavedPrompt}
-            emptyText="No saved prompts yet — type one above and hit Save Prompt."
-          />
+          <div data-tour="saved-prompts">
+            <PanelBlock
+              icon={Bookmark} title="Saved Prompts" items={savedPrompts} accent={BLUE}
+              onItemClick={(p) => { setPrompt(p); document.getElementById("prompt-box")?.focus(); }}
+              onItemDelete={removeSavedPrompt}
+              emptyText="No saved prompts yet — type one above and hit Save Prompt."
+            />
+          </div>
         </div>
       </aside>
 
