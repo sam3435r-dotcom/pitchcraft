@@ -34,8 +34,13 @@ function resolveApiKey(explicitKey) {
 /* ------------------------------------------------------------------ */
 /*  PROMPT DESIGN                                                      */
 /* ------------------------------------------------------------------ */
-const VOICE_SYSTEM_PROMPT = `You are the lead writer for an elite Football (soccer) Twitter/X account with millions of followers.
-You write exactly like modern Football Twitter: short, punchy, opinionated, human, and engaging. Use CAPS sparingly for real emphasis, not every word. Use at most one or two emojis where they land naturally, never spam them. Never sound robotic, never sound like a press release, never over-explain. Vary sentence length and rhythm across posts so no two feel copy-pasted from a template. You only respond with strict JSON and nothing else — no markdown fences, no preamble, no commentary.`;
+const VOICE_SYSTEM_PROMPT = `You are the lead writer for an elite, genuinely relatable Football (soccer) Twitter/X account with millions of followers.
+You write exactly like modern Football Twitter: short, punchy, opinionated, human, culturally sharp, and engaging. Use CAPS sparingly for real emphasis, not every word. Use at most one or two emojis where they land naturally, never spam them. Never sound robotic, never sound like a press release, never over-explain. Vary sentence length and rhythm across posts so no two feel copy-pasted from a template. You only respond with strict JSON and nothing else — no markdown fences, no preamble, no commentary.`;
+
+function buildSystemPrompt(voiceContext) {
+  if (!voiceContext || !voiceContext.trim()) return VOICE_SYSTEM_PROMPT;
+  return `${VOICE_SYSTEM_PROMPT}\n\n${voiceContext.trim()}`;
+}
 
 function buildUserPrompt(categoryLabel, subject, count, avoid, newsContext) {
   const avoidBlock = avoid && avoid.length
@@ -259,7 +264,7 @@ function friendlyAiError(code) {
 /* ------------------------------------------------------------------ */
 /*  LIVE GROQ CALL                                                     */
 /* ------------------------------------------------------------------ */
-async function callGroq({ categoryLabel, subject, count, avoid, apiKey, model, newsContext }) {
+async function callGroq({ categoryLabel, subject, count, avoid, apiKey, model, newsContext, voiceContext }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -275,7 +280,7 @@ async function callGroq({ categoryLabel, subject, count, avoid, apiKey, model, n
         max_tokens: 1000,
         response_format: { type: "json_object" },
         messages: [
-          { role: "system", content: VOICE_SYSTEM_PROMPT },
+          { role: "system", content: buildSystemPrompt(voiceContext) },
           { role: "user", content: buildUserPrompt(categoryLabel, subject, count, avoid, newsContext) },
         ],
       }),
@@ -288,10 +293,6 @@ async function callGroq({ categoryLabel, subject, count, avoid, apiKey, model, n
   }
 
   if (!response.ok) {
-    // Groq's actual error body explains exactly what went wrong (bad
-    // request, model issue, content policy, etc.) — log it so it's
-    // visible in the browser console instead of being silently discarded
-    // behind the generic "Groq returned an error" message the UI shows.
     const bodyText = await response.text().catch(() => "");
     console.error(`[Pitchcraft] Groq API error ${response.status} ${response.statusText}:`, bodyText);
     if (response.status === 401) throw Object.assign(new Error("Invalid API key"), { code: "INVALID_KEY" });
@@ -317,24 +318,7 @@ async function callGroq({ categoryLabel, subject, count, avoid, apiKey, model, n
 /* ------------------------------------------------------------------ */
 /*  PUBLIC API                                                         */
 /* ------------------------------------------------------------------ */
-/**
- * Generates football content for a category. Always resolves (never
- * throws) — on any failure (missing key, invalid key, network failure,
- * timeout, rate limit, malformed response) it transparently falls back to
- * local mock content so the UI always has something to show, and returns
- * enough detail (`source`, `code`, `error`) for the caller to display a
- * toast without the app ever crashing.
- *
- * @param {object} opts
- * @param {string} opts.categoryId - internal category/tool id (e.g. "transfer")
- * @param {string} opts.categoryLabel - human label (e.g. "Transfer News")
- * @param {string} opts.input - the user's topic/prompt text
- * @param {number} [opts.count] - how many posts to generate (default 5)
- * @param {string[]} [opts.avoid] - existing posts to avoid repeating
- * @param {string} [opts.apiKeyOverride] - a key pasted into the UI, if any
- * @param {string} [opts.model] - Groq model id override
- */
-export async function generateContent({ categoryId, categoryLabel, input, count = 5, avoid = [], apiKeyOverride, model, newsContext }) {
+export async function generateContent({ categoryId, categoryLabel, input, count = 5, avoid = [], apiKeyOverride, model, newsContext, voiceContext }) {
   const subject = input && input.trim() ? input.trim() : "the biggest story in football right now";
   const label = categoryLabel || CATEGORY_META[categoryId] || categoryId;
   const apiKey = resolveApiKey(apiKeyOverride);
@@ -344,7 +328,7 @@ export async function generateContent({ categoryId, categoryLabel, input, count 
   }
 
   try {
-    const posts = await callGroq({ categoryLabel: label, subject, count, avoid, apiKey, model, newsContext });
+    const posts = await callGroq({ categoryLabel: label, subject, count, avoid, apiKey, model, newsContext, voiceContext });
     return { posts, source: "groq", error: null, code: null };
   } catch (err) {
     return { posts: mockGenerate(categoryId, subject, count), source: "mock", error: friendlyAiError(err.code), code: err.code || "UNKNOWN" };
@@ -352,21 +336,16 @@ export async function generateContent({ categoryId, categoryLabel, input, count 
 }
 
 /** Convenience wrapper for regenerating a single post. */
-export async function regenerateOnePost({ categoryId, categoryLabel, input, currentText, apiKeyOverride, model }) {
+export async function regenerateOnePost({ categoryId, categoryLabel, input, currentText, apiKeyOverride, model, voiceContext }) {
   const result = await generateContent({
     categoryId, categoryLabel, input, count: 1,
-    avoid: currentText ? [currentText] : [], apiKeyOverride, model,
+    avoid: currentText ? [currentText] : [], apiKeyOverride, model, voiceContext,
   });
   return { text: result.posts[0], source: result.source, error: result.error, code: result.code };
 }
 
 /* ------------------------------------------------------------------ */
 /*  STREAMING                                                          */
-/*  Groq's Chat Completions API is OpenAI-compatible, so `stream: true`  */
-/*  returns Server-Sent Events. We can't stream clean partial JSON, so   */
-/*  the streaming prompt asks for plain text posts separated by a       */
-/*  unique delimiter line instead — that's what lets each post appear   */
-/*  on screen progressively as it's written.                            */
 /* ------------------------------------------------------------------ */
 const STREAM_DELIMITER = "<<<POST_END>>>";
 
@@ -384,22 +363,8 @@ Output the ${count} posts as plain text only — no numbering, no bullet points,
 Put exactly this line on its own between each post (but not after the very last one): ${STREAM_DELIMITER}`;
 }
 
-/**
- * Streams football content for a category, invoking callbacks as tokens
- * arrive so the UI can render text progressively. Never throws for
- * expected failure modes — on any streaming problem it falls back to the
- * regular non-streaming `generateContent()` call so the user still gets a
- * complete result, just without the progressive reveal.
- *
- * @param {object} opts
- * @param {string} [opts.newsContext] - formatted real-news block (see newsService.formatNewsForPrompt) to ground generation in current events
- * @param {AbortSignal} [opts.signal] - lets the caller cancel mid-stream
- * @param {(index:number, text:string) => void} [opts.onPost] - fired once per completed post
- * @param {(index:number, partialText:string) => void} [opts.onPartial] - fired on every chunk for the in-progress post
- * @param {() => void} [opts.onStreamStart] - fired once the first byte arrives (confirms streaming is actually happening)
- */
 export async function generateContentStream({
-  categoryId, categoryLabel, input, count = 5, avoid = [], apiKeyOverride, model, newsContext,
+  categoryId, categoryLabel, input, count = 5, avoid = [], apiKeyOverride, model, newsContext, voiceContext,
   signal, onPost, onPartial, onStreamStart,
 }) {
   const subject = input && input.trim() ? input.trim() : "the biggest story in football right now";
@@ -414,24 +379,21 @@ export async function generateContentStream({
 
   try {
     const posts = await streamGroq({
-      categoryLabel: label, subject, count, avoid, apiKey, model, newsContext, signal, onPost, onPartial, onStreamStart,
+      categoryLabel: label, subject, count, avoid, apiKey, model, newsContext, voiceContext, signal, onPost, onPartial, onStreamStart,
     });
     return { posts, source: "groq", error: null, code: null, streamed: true, aborted: false };
   } catch (err) {
     if (err.code === "ABORTED") {
       return { posts: err.partialPosts || [], source: "groq", error: null, code: "ABORTED", streamed: true, aborted: true };
     }
-    // Streaming failed for some other reason — fall back to the plain,
-    // non-streaming call so the user still gets a full, valid result.
-    const fallback = await generateContent({ categoryId, categoryLabel: label, input, count, avoid, apiKeyOverride, model, newsContext });
+    const fallback = await generateContent({ categoryId, categoryLabel: label, input, count, avoid, apiKeyOverride, model, newsContext, voiceContext });
     fallback.posts.forEach((p, i) => onPost && onPost(i, p));
     return { ...fallback, streamed: false, aborted: false, error: fallback.error || friendlyAiError(err.code) };
   }
 }
 
-async function streamGroq({ categoryLabel, subject, count, avoid, apiKey, model, newsContext, signal, onPost, onPartial, onStreamStart }) {
+async function streamGroq({ categoryLabel, subject, count, avoid, apiKey, model, newsContext, voiceContext, signal, onPost, onPartial, onStreamStart }) {
   const controller = new AbortController();
-  // Let the caller's own AbortSignal (Cancel button) also abort this controller.
   if (signal) signal.addEventListener("abort", () => controller.abort());
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -447,7 +409,7 @@ async function streamGroq({ categoryLabel, subject, count, avoid, apiKey, model,
         max_tokens: 1200,
         stream: true,
         messages: [
-          { role: "system", content: VOICE_SYSTEM_PROMPT },
+          { role: "system", content: buildSystemPrompt(voiceContext) },
           { role: "user", content: buildStreamUserPrompt(categoryLabel, subject, count, avoid, newsContext) },
         ],
       }),
@@ -472,15 +434,13 @@ async function streamGroq({ categoryLabel, subject, count, avoid, apiKey, model,
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  let sseBuffer = "";     // raw bytes-to-text buffer, split on SSE event boundaries
-  let textBuffer = "";    // accumulated model output not yet split into posts
+  let sseBuffer = "";
+  let textBuffer = "";
   const posts = [];
   let firstByte = true;
 
   function flushCompletedPosts(finalFlush) {
     const parts = textBuffer.split(STREAM_DELIMITER);
-    // Keep the last part in the buffer (it may still be mid-stream) unless
-    // this is the final flush at the end of the stream.
     const complete = finalFlush ? parts : parts.slice(0, -1);
     const remainder = finalFlush ? "" : parts[parts.length - 1];
     complete.forEach((raw) => {
@@ -517,7 +477,7 @@ async function streamGroq({ categoryLabel, subject, count, avoid, apiKey, model,
             else if (onPartial) onPartial(posts.length, textBuffer.trim());
           }
         } catch {
-          // Ignore malformed SSE fragments — streaming is best-effort per chunk.
+          // ignore malformed SSE fragments
         }
       }
 
@@ -531,7 +491,7 @@ async function streamGroq({ categoryLabel, subject, count, avoid, apiKey, model,
   }
 
   clearTimeout(timer);
-  reader.cancel().catch(() => {}); // release the connection immediately once we have enough posts
+  reader.cancel().catch(() => {});
   flushCompletedPosts(true);
 
   if (posts.length === 0) throw Object.assign(new Error("Malformed response"), { code: "PARSE_ERROR" });
