@@ -27,9 +27,19 @@ import { GuideCTA } from "../dashboard/GuideCTA.jsx";
 import { HistoryPanel } from "../history/HistoryPanel.jsx";
 import { PanelBlock } from "../../components/PanelBlock.jsx";
 
+const DEMO_SAMPLE_TOPIC = "Arsenal close to signing Viktor Gyokeres on a five-year deal";
+
+const DEMO_SAMPLE_POSTS = [
+  "If Arsenal actually land Gyokeres, every low block in the Premier League just lost its favorite weekend plan. Physical, ruthless in the box, and actually attacks the near post. #Arsenal #AFC",
+  "People keep debating the fee for Gyokeres like goals don't cost a premium in 2026. You either pay for a proven 9 or spend another season explaining why xG won the match. #TransferNews",
+  "One striker signing doesn't guarantee a title—unless your squad has spent two years missing only the guy who finishes cutbacks on sight. Gyokeres might be that exact piece. #AFC",
+  "Rival fans laughing at the Gyokeres links are the same ones who laughed before Saliba played a minute. Remember this tweet in October. #PremierLeague #Arsenal",
+  "Gyokeres + Saka + Odegaard running transitions at the Emirates is going to give centre-backs nightmares before the team sheet even drops. #AFC #Gunners",
+];
+
 export function StudioView() {
   const {
-    user,
+    user, isGuest, guestTrialsLeft, GUEST_TRIAL_LIMIT, openAuthModal,
     apiKey, setApiKey, groqModel, setGroqModel, showApiConfig, setShowApiConfig,
     engineMode, setEngineMode, isGenerating, setIsGenerating,
     history, addHistoryEntry, removeHistoryEntry,
@@ -80,6 +90,7 @@ export function StudioView() {
   const [prompt, setPrompt] = useState("");
   const [thinkingIdx, setThinkingIdx] = useState(0);
   const [results, setResults] = useState([]);
+  const [isDemoResults, setIsDemoResults] = useState(false);
   const [regeneratingIdx, setRegeneratingIdx] = useState(null);
   const [apiError, setApiError] = useState(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -204,9 +215,14 @@ export function StudioView() {
     const text = overridePrompt !== undefined ? overridePrompt : prompt;
     const category = activeCategory;
     const bucket = usageBucketFor(category);
-    if (!canUse(bucket)) { openUpgradeModal(); return; }
+   if (!canUse(bucket)) {
+      if (isGuest) openAuthModal("signup", "trials_done");
+      else openUpgradeModal();
+      return;
+    }
 
     setApiError(null);
+    setIsDemoResults(false);
     setIsGenerating(true);
     setResults([]);
     setStreamingIdx(0);
@@ -284,17 +300,37 @@ export function StudioView() {
       addHistoryEntry(entry);
     }
     setTimeout(() => outputRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
-  }, [prompt, activeCategory, activeCatObj, apiKey, groqModel, voiceProfile, user?.id, canUse, consumeUsage, openUpgradeModal, setEngineMode, setIsGenerating, addHistoryEntry, setShowApiConfig, showToast, useNewsContext, newsArticles, newsError, trackEvent]);
+  },[prompt, activeCategory, activeCatObj, apiKey, groqModel, voiceProfile, user?.id, isGuest, canUse, consumeUsage, openAuthModal, openUpgradeModal, setEngineMode, setIsGenerating, addHistoryEntry, setShowApiConfig, showToast, useNewsContext, newsArticles, newsError, trackEvent]);
+
+  function loadDemo() {
+    setActiveCategory("transfer");
+    setPrompt(DEMO_SAMPLE_TOPIC);
+    setApiError(null);
+    setIsDemoResults(true);
+    const demoPosts = DEMO_SAMPLE_POSTS.map((text) => {
+      const postId = nextId();
+      originalPostTextRef.current.set(postId, text);
+      return { id: postId, text, edited: false };
+    });
+    setResults(demoPosts);
+    showToast("Sample preview loaded — enter your own topic to generate live posts.", "info");
+    setTimeout(() => outputRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+  }
 
   function cancelGenerate() {
     abortControllerRef.current?.abort();
   }
 
   async function regenerateOne(index) {
-    if (regeneratingIdx !== null) return;
+    if (regeneratingIdx !== null) return; // prevent overlapping regenerate calls (usage-tracking race condition)
     const bucket = usageBucketFor(activeCategory);
-    if (!canUse(bucket)) { openUpgradeModal(); return; }
+    if (!canUse(bucket)) {
+      if (isGuest) openAuthModal("signup", "trials_done");
+      else openUpgradeModal();
+      return;
+    }
     setApiError(null);
+    setIsDemoResults(false);
     setRegeneratingIdx(index);
     const avoid = results.map((r) => r.text);
 
@@ -368,16 +404,17 @@ export function StudioView() {
       setVoiceProfile(recordLikedExample(user?.id, post.text));
     }
   }
-
-  function clearAll() {
+function clearAll() {
     setResults([]);
+    setIsDemoResults(false);
     setPrompt("");
   }
 
   function restoreHistory(entry) {
     setActiveCategory(entry.categoryId);
     setPrompt(entry.input);
-    setResults(entry.posts.map((t) => ({ id: nextId(), text: t, edited: false })));
+    setIsDemoResults(false);
+    setResults(entry.posts.map((t) => ({ id: nextId(), text: t, edited: false })));;
     setTimeout(() => outputRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
   }
 
@@ -494,7 +531,7 @@ export function StudioView() {
               <button onClick={() => document.getElementById("prompt-box")?.focus()} className="px-6 py-3 rounded-xl font-semibold text-sm text-white flex items-center gap-2 transition-transform hover:scale-[1.03] active:scale-[0.98]" style={gradBtn}>
                 <Sparkles size={16} /> Generate Content
               </button>
-              <button className="px-6 py-3 rounded-xl font-semibold text-sm flex items-center gap-2 transition-colors duration-200" style={{ border: `1px solid ${CARD_BORDER}`, color: TEXT }} onMouseEnter={(e) => (e.currentTarget.style.background = OVERLAY_5)} onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}>
+              <button onClick={loadDemo} className="px-6 py-3 rounded-xl font-semibold text-sm flex items-center gap-2 transition-colors duration-200" style={{ border: `1px solid ${CARD_BORDER}`, color: TEXT }} onMouseEnter={(e) => (e.currentTarget.style.background = OVERLAY_5)} onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}>
                 <PlayCircle size={16} /> Watch Demo
               </button>
             </div>
@@ -538,7 +575,24 @@ export function StudioView() {
             className="w-full bg-transparent resize-none outline-none text-[15px] placeholder:opacity-50" style={{ color: TEXT }}
           />
           <div className="flex items-center justify-between mt-3 pt-3 flex-wrap gap-3" style={{ borderTop: `1px solid ${CARD_BORDER}` }}>
-            <span className="text-xs" style={{ color: SUBTEXT }}>{prompt.length} characters</span>
+            <div className="flex items-center gap-2 flex-wrap text-xs" style={{ color: SUBTEXT }}>
+              <span>{prompt.length} characters</span>
+              {isGuest && guestTrialsLeft > 0 && (
+                <span>
+                  · <strong style={{ color: BLUE }}>{guestTrialsLeft} of {GUEST_TRIAL_LIMIT}</strong> free {guestTrialsLeft === 1 ? "try" : "tries"} left
+                </span>
+              )}
+              {isGuest && guestTrialsLeft === 0 && (
+                <button
+                  type="button"
+                  onClick={() => openAuthModal("signup", "trials_done")}
+                  className="font-semibold underline underline-offset-2"
+                  style={{ color: GREEN }}
+                >
+                  · Sign up to keep drafts &amp; keep creating
+                </button>
+              )}
+            </div>
             <div className="flex items-center gap-2">
               {(prompt.length > 0 || results.length > 0) && (
                 <button
@@ -611,7 +665,12 @@ export function StudioView() {
               right={
                 results.length > 0 ? (
                   <div className="flex items-center gap-2">
-                    {!isGenerating && (engineMode === "simulated" || engineMode === "error") && (
+                    {!isGenerating && isDemoResults && (
+                      <span className="text-[10px] font-medium px-2 py-1 rounded-full normal-case tracking-normal" style={{ background: "rgba(212,167,44,0.14)", color: GREEN }}>
+                        Sample preview — no trial used
+                      </span>
+                    )}
+                    {!isGenerating && !isDemoResults && (engineMode === "simulated" || engineMode === "error") && (
                       <span className="text-[10px] font-medium px-2 py-1 rounded-full normal-case tracking-normal" style={{ background: "rgba(251,191,36,0.1)", color: "#FBBF24" }}>
                         Offline draft — not from Groq
                       </span>
@@ -643,7 +702,9 @@ export function StudioView() {
                   onChange={editPost} onSave={toggleSaved} onFavorite={toggleFavorite}
                   onRegenerate={regenerateOne} regenerating={regeneratingIdx === i} anyRegenerating={regeneratingIdx !== null}
                   onCopied={() => showToast("Copied to clipboard.", "success")}
+                  isDemo={isDemoResults}
                 />
+                
               ))}
               {isGenerating && streamingIdx !== null && streamingIdx < 5 && (
                 <StreamingPreviewCard key="streaming-preview" text={streamingText} index={streamingIdx} />

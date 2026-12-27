@@ -3,7 +3,7 @@
 // `export` keywords and import statements were added/adjusted.
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { GROQ_MODEL } from "../services/aiService.js";
+import { GROQ_MODEL, GROQ_MODEL_OPTIONS } from "../services/aiService.js";
 import { LEGAL_ROUTES } from "./routes.js";
 import { readPersistedRefreshToken, authService, clearPersistedRefreshToken, persistRefreshToken } from "../features/auth/authService.js";
 import { initialUsage } from "./usage.js";
@@ -12,11 +12,7 @@ import { dbService } from "../lib/dbService.js";
 import { billingService } from "../features/billing/paddleService.js";
 import { LegalPage } from "../features/legal/LegalPage.jsx";
 import { BG, TEXT, BLUE, GREEN } from "../theme/tokens.js";
-import { AuthShell } from "../features/auth/AuthShell.jsx";
-import { LoginForm } from "../features/auth/LoginForm.jsx";
-import { SignUpForm } from "../features/auth/SignUpForm.jsx";
-import { ForgotPasswordForm } from "../features/auth/ForgotPasswordForm.jsx";
-import { ResetPasswordForm } from "../features/auth/ResetPasswordForm.jsx";
+import { SaveDraftsAuthModal } from "../features/auth/SaveDraftsAuthModal.jsx";
 import { VerifyEmailGate } from "../features/auth/VerifyEmailGate.jsx";
 import { TopNav } from "./TopNav.jsx";
 import { DashboardPage } from "../features/dashboard/DashboardPage.jsx";
@@ -29,6 +25,22 @@ import { ToastContainer } from "./ToastContainer.jsx";
 import { AppContext } from "./AppContext.jsx";
 import { HAS_BUILT_IN_KEY } from "../lib/builtInKey.js";
 import { OnboardingTour, hasCompletedTour, markTourCompleted, isNewAccount } from "../features/onboarding/OnboardingTour.jsx";
+import {
+  GUEST_TRIAL_LIMIT,
+  readGuestTrialsUsed,
+  writeGuestTrialsUsed,
+  readGuestHistory,
+  writeGuestHistory,
+  readGuestFavorites,
+  writeGuestFavorites,
+  readGuestSavedPrompts,
+  writeGuestSavedPrompts,
+  clearGuestDrafts,
+  hasGuestCompletedTour,
+  markGuestTourCompleted,
+} from "./guestMode.js";
+
+const GUEST_TOUR_ID = "__guest__";
 
 // --- local usage cache -----------------------------------------------------
 // `usage` starts at 0/0/0 on every mount and is only overwritten once
@@ -186,8 +198,21 @@ export default function FootballCreatorAIStudio() {
   const legalPage = LEGAL_ROUTES[publicPath] || null;
 
   const [session, setSession] = useState(null);
-  const [authView, setAuthView] = useState("login");
-  const [activeView, setActiveView] = useState("dashboard");
+  const [activeView, setActiveView] = useState("studio");
+  const [guestTrialsUsed, setGuestTrialsUsed] = useState(() => readGuestTrialsUsed());
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalView, setAuthModalView] = useState("signup");
+  const [authModalReason, setAuthModalReason] = useState("trials_done");
+
+  const openAuthModal = useCallback((view = "signup", reason = "manual") => {
+    setAuthModalView(view);
+    setAuthModalReason(reason);
+    setAuthModalOpen(true);
+  }, []);
+
+  const closeAuthModal = useCallback(() => {
+    setAuthModalOpen(false);
+  }, []);
   // True only while attempting to silently restore a session on first load
   // (from a persisted refresh token) — prevents a flash of the Login screen
   // before that check resolves. False immediately if there's nothing to restore.
@@ -238,13 +263,28 @@ export default function FootballCreatorAIStudio() {
   const [subscription, setSubscription] = useState({ plan: "trial", renewsOn: null, billingHistory: [] });
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
-  const [history, setHistory] = useState([]);
-  const [favorites, setFavorites] = useState([]);
-  const [savedPrompts, setSavedPrompts] = useState([]);
+  const [history, setHistory] = useState(() => readGuestHistory());
+  const [favorites, setFavorites] = useState(() => readGuestFavorites());
+  const [savedPrompts, setSavedPrompts] = useState(() => readGuestSavedPrompts());
   const [notificationPrefs, setNotificationPrefs] = useState({ productUpdates: true, weeklyDigest: true, genAlerts: true });
 
   const [apiKey, setApiKey] = useState("");
-  const [groqModel, setGroqModel] = useState(GROQ_MODEL);
+  const [groqModel, setGroqModelState] = useState(() => {
+    try {
+      const saved = localStorage.getItem("pc_selected_model");
+      return GROQ_MODEL_OPTIONS.some((m) => m.id === saved) ? saved : GROQ_MODEL;
+    } catch {
+      return GROQ_MODEL;
+    }
+  });
+  const setGroqModel = useCallback((nextModel) => {
+    setGroqModelState(nextModel);
+    try {
+      localStorage.setItem("pc_selected_model", nextModel);
+    } catch {
+      // ignore
+    }
+  }, []);
   const [showApiConfig, setShowApiConfig] = useState(!HAS_BUILT_IN_KEY);
   const [engineMode, setEngineMode] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -257,15 +297,26 @@ export default function FootballCreatorAIStudio() {
   // localStorage (see features/onboarding/OnboardingTour.jsx).
   const [tourFor, setTourFor] = useState(null);
   useEffect(() => {
+    if (restoringSession) return;
+    if (!session) {
+      if (hasGuestCompletedTour()) return;
+      if (history.length > 0) return;
+      setTourFor(GUEST_TOUR_ID);
+      return;
+    }
     if (!session?.id || !session.verified || !dbReady) return;
     if (hasCompletedTour(session.id)) return;
     if (!isNewAccount(session.createdAt)) return;
     if (history.length > 0) return; // already generated content -> not a first-time user
     setTourFor(session.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.id, session?.verified, dbReady]);
+  }, [restoringSession, session?.id, session?.verified, dbReady]);
   function finishTour() {
-    markTourCompleted(session?.id);
+    if (!session?.id || tourFor === GUEST_TOUR_ID) {
+      markGuestTourCompleted();
+    } else {
+      markTourCompleted(session.id);
+    }
     setTourFor(null);
   }
 
@@ -275,7 +326,6 @@ export default function FootballCreatorAIStudio() {
   // Held only long enough to support the "I've clicked the link — Continue"
   // recheck on the verify-email screen. Cleared once verified or logged out.
   const [pendingCredentials, setPendingCredentials] = useState(null);
-  const [resetEmail, setResetEmail] = useState("");
 
   // Lightweight toast notifications for AI/network errors (never crashes the app).
   const [toasts, setToasts] = useState([]);
@@ -286,14 +336,34 @@ export default function FootballCreatorAIStudio() {
   }, []);
   const dismissToast = (id) => setToasts((t) => t.filter((x) => x.id !== id));
 
-  const isPro = subscription.plan === "pro" || OWNER_EMAILS.includes((session?.email || "").toLowerCase());
+  const isGuest = !session;
+  const guestTrialsLeft = Math.max(0, GUEST_TRIAL_LIMIT - guestTrialsUsed);
+  const isPro = !isGuest && (subscription.plan === "pro" || OWNER_EMAILS.includes((session?.email || "").toLowerCase()));
+
+  const handleSetActiveView = useCallback((view) => {
+    if (!session && view !== "studio") {
+      openAuthModal("signup", "save_feature");
+      return;
+    }
+    setActiveView(view);
+  }, [session, openAuthModal]);
 
   function canUse(bucket) {
+    if (isGuest) return guestTrialsUsed < GUEST_TRIAL_LIMIT;
     if (isPro) return true;
     return usage[bucket].used < usage[bucket].limit;
   }
 
   async function consumeUsage(bucket) {
+    if (isGuest) {
+      const next = Math.min(GUEST_TRIAL_LIMIT, Math.max(guestTrialsUsed, readGuestTrialsUsed()) + 1);
+      setGuestTrialsUsed(next);
+      writeGuestTrialsUsed(next);
+      if (next >= GUEST_TRIAL_LIMIT) {
+        setTimeout(() => openAuthModal("signup", "trials_done"), 700);
+      }
+      return;
+    }
     if (isPro) return;
     const nextUsed = Math.min(usage[bucket].limit, usage[bucket].used + 1);
     setUsage((u) => {
@@ -366,7 +436,7 @@ export default function FootballCreatorAIStudio() {
    *  Supabase right after login and hydrates local state with them. The
    *  auto-provisioning trigger guarantees profiles/usage/subscriptions rows
    *  already exist by the time this runs. */
-  async function hydrateFromDb(user, token) {
+  async function hydrateFromDb(user, token, guestDrafts = null) {
     setDbReady(false);
     try {
       // allSettled, not all: with Promise.all, a single rejected call (any
@@ -420,7 +490,21 @@ export default function FootballCreatorAIStudio() {
         writeCachedSubscription(user?.id, { ...restoredSub, billingHistory: existingCache?.billingHistory || [] });
       }
 
-      if (prompts) setSavedPrompts(prompts.map((p) => ({ id: p.id, text: p.prompt })));
+      const guestPrompts = guestDrafts?.prompts || [];
+      const guestHistory = guestDrafts?.history || [];
+      const guestFavs = guestDrafts?.favorites || [];
+
+      if (prompts) {
+        const remotePrompts = prompts.map((p) => ({ id: p.id, text: p.prompt }));
+        const seen = new Set(remotePrompts.map((p) => p.text));
+        const toMerge = guestPrompts.filter((p) => p?.text && !seen.has(p.text));
+        setSavedPrompts([...toMerge, ...remotePrompts]);
+        toMerge.forEach((p) => {
+          dbService.addSavedPrompt(token, user.id, p.text).catch((err) => {
+            console.error("Failed to migrate guest prompt:", err);
+          });
+        });
+      }
       if (historyRows) {
         const restoredHistory = historyRows.map((h) => {
           const shaped = Array.isArray(h.posts) ? { items: h.posts, model: null, durationMs: null } : (h.posts || {});
@@ -433,10 +517,28 @@ export default function FootballCreatorAIStudio() {
             time: new Date(h.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
           };
         });
-        setHistory(restoredHistory);
-        writeCachedHistory(user?.id, restoredHistory);
+        const seenIds = new Set(restoredHistory.map((h) => h.id));
+        const toMerge = guestHistory.filter((h) => h && !seenIds.has(h.id));
+        const mergedHistory = [...toMerge, ...restoredHistory].slice(0, 25);
+        setHistory(mergedHistory);
+        writeCachedHistory(user?.id, mergedHistory);
+        toMerge.forEach((entry) => {
+          dbService.addHistoryEntry(token, user.id, entry).catch((err) => {
+            console.error("Failed to migrate guest draft:", err);
+          });
+        });
       }
-      if (favRows) setFavorites(favRows.map((f) => ({ id: f.client_post_id, text: f.text, categoryId: f.category_id })));
+      if (favRows) {
+        const remoteFavs = favRows.map((f) => ({ id: f.client_post_id, text: f.text, categoryId: f.category_id }));
+        const seenIds = new Set(remoteFavs.map((f) => f.id));
+        const toMerge = guestFavs.filter((f) => f && !seenIds.has(f.id));
+        setFavorites([...toMerge, ...remoteFavs].slice(0, 30));
+        toMerge.forEach((f) => {
+          dbService.addFavorite(token, user.id, f).catch((err) => {
+            console.error("Failed to migrate guest favorite:", err);
+          });
+        });
+      }
     } catch (err) {
       console.error("Failed to hydrate from Supabase:", err);
     } finally {
@@ -445,18 +547,40 @@ export default function FootballCreatorAIStudio() {
   }
 
   function applySession(sessionResult) {
+    const guestHistory = readGuestHistory();
+    const guestFavorites = readGuestFavorites();
+    const guestPrompts = readGuestSavedPrompts();
+    const hasGuestDrafts = guestHistory.length > 0 || guestFavorites.length > 0 || guestPrompts.length > 0;
+
     setSession(sessionResult.user);
     setAccessToken(sessionResult.accessToken || null);
     setRefreshToken(sessionResult.refreshToken || null);
     setPendingCredentials(null);
+    setAuthModalOpen(false);
     persistRefreshToken(sessionResult.refreshToken);
+
     const cachedUsage = readCachedUsage(sessionResult.user?.id);
     if (cachedUsage) setUsage(cachedUsage);
     const cachedSubscription = readCachedSubscription(sessionResult.user?.id);
     if (cachedSubscription) setSubscription(cachedSubscription);
-    const cachedHistory = readCachedHistory(sessionResult.user?.id);
-    if (cachedHistory) setHistory(cachedHistory);
-    if (sessionResult.accessToken) hydrateFromDb(sessionResult.user, sessionResult.accessToken);
+    const cachedHistory = readCachedHistory(sessionResult.user?.id) || [];
+    const seenHistory = new Set(cachedHistory.map((h) => h.id));
+    const mergedInitialHistory = [...guestHistory.filter((h) => !seenHistory.has(h.id)), ...cachedHistory].slice(0, 25);
+    if (mergedInitialHistory.length > 0) {
+      setHistory(mergedInitialHistory);
+      writeCachedHistory(sessionResult.user?.id, mergedInitialHistory);
+    }
+    if (hasGuestDrafts) {
+      clearGuestDrafts();
+      showToast("Your drafts have been saved to your account!", "success");
+    }
+    if (sessionResult.accessToken) {
+      hydrateFromDb(
+        sessionResult.user,
+        sessionResult.accessToken,
+        hasGuestDrafts ? { history: guestHistory, favorites: guestFavorites, prompts: guestPrompts } : null
+      );
+    }
   }
 
   async function updateProfile(patch) {
@@ -482,9 +606,14 @@ export default function FootballCreatorAIStudio() {
   async function addHistoryEntry(entry) {
     setHistory((h) => {
       const next = [entry, ...h].slice(0, 25);
-      writeCachedHistory(session?.id, next);
+      if (isGuest) {
+        writeGuestHistory(next);
+      } else {
+        writeCachedHistory(session?.id, next);
+      }
       return next;
     });
+    if (isGuest || !accessToken || !session?.id) return;
     try {
       const saved = await dbService.addHistoryEntry(accessToken, session.id, entry);
       if (saved) {
@@ -501,9 +630,14 @@ export default function FootballCreatorAIStudio() {
   async function removeHistoryEntry(id) {
     setHistory((h) => {
       const next = h.filter((e) => e.id !== id);
-      writeCachedHistory(session?.id, next);
+      if (isGuest) {
+        writeGuestHistory(next);
+      } else {
+        writeCachedHistory(session?.id, next);
+      }
       return next;
     });
+    if (isGuest || !accessToken || !session?.id) return;
     try {
       await dbService.deleteHistoryEntry(accessToken, id);
     } catch (err) {
@@ -515,14 +649,24 @@ export default function FootballCreatorAIStudio() {
   async function toggleFavoritePost(post, categoryId) {
     const exists = favorites.some((f) => f.id === post.id);
     if (exists) {
-      setFavorites((f) => f.filter((x) => x.id !== post.id));
+      setFavorites((f) => {
+        const next = f.filter((x) => x.id !== post.id);
+        if (isGuest) writeGuestFavorites(next);
+        return next;
+      });
+      if (isGuest || !accessToken || !session?.id) return;
       try {
         await dbService.removeFavorite(accessToken, post.id);
       } catch (err) {
         console.error("Failed to remove favorite:", err);
       }
     } else {
-      setFavorites((f) => [{ id: post.id, text: post.text, categoryId }, ...f].slice(0, 30));
+      setFavorites((f) => {
+        const next = [{ id: post.id, text: post.text, categoryId }, ...f].slice(0, 30);
+        if (isGuest) writeGuestFavorites(next);
+        return next;
+      });
+      if (isGuest || !accessToken || !session?.id) return;
       try {
         await dbService.addFavorite(accessToken, session.id, { id: post.id, text: post.text, categoryId });
       } catch (err) {
@@ -534,17 +678,28 @@ export default function FootballCreatorAIStudio() {
   // ---- saved_prompts ----
   async function addSavedPrompt(text) {
     if (!text || !text.trim()) return;
+    const trimmed = text.trim();
     const optimisticId = nextId();
-    setSavedPrompts((p) => [{ id: optimisticId, text: text.trim() }, ...p]);
+    setSavedPrompts((p) => {
+      const next = [{ id: optimisticId, text: trimmed }, ...p];
+      if (isGuest) writeGuestSavedPrompts(next);
+      return next;
+    });
+    if (isGuest || !accessToken || !session?.id) return;
     try {
-      const saved = await dbService.addSavedPrompt(accessToken, session.id, text.trim());
+      const saved = await dbService.addSavedPrompt(accessToken, session.id, trimmed);
       if (saved) setSavedPrompts((p) => p.map((x) => (x.id === optimisticId ? { id: saved.id, text: saved.prompt } : x)));
     } catch (err) {
       console.error("Failed to save prompt:", err);
     }
   }
   async function removeSavedPrompt(id) {
-    setSavedPrompts((p) => p.filter((x) => x.id !== id));
+    setSavedPrompts((p) => {
+      const next = p.filter((x) => x.id !== id);
+      if (isGuest) writeGuestSavedPrompts(next);
+      return next;
+    });
+    if (isGuest || !accessToken || !session?.id) return;
     try {
       await dbService.deleteSavedPrompt(accessToken, id);
     } catch (err) {
@@ -560,8 +715,9 @@ export default function FootballCreatorAIStudio() {
     // user's true usage count whenever the Supabase write hadn't fully
     // persisted, causing it to appear reset after a fresh login.
     setSession(null);
-    setAuthView("login");
-    setActiveView("dashboard");
+    setActiveView("studio");
+    setAuthModalOpen(false);
+    setGuestTrialsUsed(readGuestTrialsUsed());
     setUsage(initialUsage());
     setSubscription({ plan: "trial", renewsOn: null, billingHistory: [] });
     setHistory([]);
@@ -572,7 +728,6 @@ export default function FootballCreatorAIStudio() {
     setAccessToken(null);
     setRefreshToken(null);
     setPendingCredentials(null);
-    setResetEmail("");
     setDbReady(false);
     clearPersistedRefreshToken();
   }
@@ -583,7 +738,9 @@ export default function FootballCreatorAIStudio() {
   }
 
   const ctxValue = {
-    user: session, logout: handleLogout, accessToken,
+    user: session, isGuest, guestTrialsUsed, guestTrialsLeft, GUEST_TRIAL_LIMIT,
+    openAuthModal, closeAuthModal,
+    logout: handleLogout, accessToken,
     usage, canUse, consumeUsage, isPro,
     subscription, startCheckout, joinProWaitlist, cancelSubscription, trackEvent,
     showUpgradeModal, openUpgradeModal: () => setShowUpgradeModal(true), closeUpgradeModal: () => setShowUpgradeModal(false),
@@ -611,49 +768,15 @@ export default function FootballCreatorAIStudio() {
     return <div style={{ minHeight: "100vh", width: "100%", background: BG }} />;
   }
 
-  // ---- Logged out: auth screens (protects every route below) ----
-  if (!session) {
-    return (
-      <AuthShell subtitle={authView === "login" ? "New here? Create a free account to get started." : undefined} onNavigate={navigateTo} theme={theme} onToggleTheme={toggleTheme}>
-        {authView === "login" && (
-          <LoginForm
-            onSuccess={(result) => {
-              logAnalyticsEvent(result.accessToken, result.user?.id, "login_completed", null);
-              applySession(result);
-            }}
-            onUnverified={({ email, password }) => {
-              setSession({ id: null, email, fullName: email.split("@")[0], verified: false, role: "user", createdAt: null });
-              setPendingCredentials({ email, password });
-            }}
-            goTo={setAuthView}
-          />
-        )}
-        {authView === "signup" && (
-          <SignUpForm
-            onSuccess={(result) => {
-              if (result.user.verified && result.accessToken) {
-                logAnalyticsEvent(result.accessToken, result.user.id, "signup_completed", null);
-                applySession(result);
-              } else {
-                setSession(result.user);
-                setPendingCredentials({ email: result.email, password: result.password });
-              }
-            }}
-            goTo={setAuthView}
-          />
-        )}
-        {authView === "forgot" && <ForgotPasswordForm goTo={setAuthView} onSent={(email) => { setResetEmail(email); setAuthView("reset"); }} />}
-        {authView === "reset" && <ResetPasswordForm email={resetEmail} goTo={setAuthView} />}
-      </AuthShell>
-    );
-  }
-
   // ---- Logged in, email not yet verified ----
-  if (!session.verified) {
+  if (session && !session.verified) {
     return <VerifyEmailGate user={session} credentials={pendingCredentials} onVerified={applySession} onLogout={handleLogout} onNavigate={navigateTo} />;
   }
 
-  // ---- Full application ----
+  const effectiveView = isGuest ? "studio" : activeView;
+  const activeTourId = session?.id || GUEST_TOUR_ID;
+
+  // ---- Full application (guests enter Studio directly with 2 free tries) ----
   return (
     <AppContext.Provider value={ctxValue}>
       <div className="min-h-screen w-full" style={{ background: BG, color: TEXT, fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}>
@@ -662,22 +785,51 @@ export default function FootballCreatorAIStudio() {
           <div className="absolute bottom-[-15%] right-[5%] w-[520px] h-[520px] rounded-full blur-3xl opacity-[0.15]" style={{ background: GREEN }} />
         </div>
         <TopNav
-          activeView={activeView} setActiveView={setActiveView}
-          engineMode={engineMode} isGenerating={isGenerating} apiKeyPresent={!!apiKey.trim() || HAS_BUILT_IN_KEY}
+          activeView={effectiveView} setActiveView={handleSetActiveView}
+          engineMode={engineMode} isGenerating={isGenerating}
+          apiKeyPresent={!!apiKey.trim() || HAS_BUILT_IN_KEY}
+          providerLabel="Groq"
           onOpenApiConfig={() => { setActiveView("studio"); setShowApiConfig(true); }}
-          user={session} isPro={isPro} onLogout={handleLogout}
+          user={session} isGuest={isGuest} guestTrialsLeft={guestTrialsLeft} onOpenAuth={openAuthModal}
+          isPro={isPro} onLogout={handleLogout}
           theme={theme} onToggleTheme={toggleTheme}
-          onStartTour={() => setTourFor(session.id)}
+          onStartTour={() => setTourFor(activeTourId)}
         />
-        {activeView === "dashboard" && <DashboardPage setActiveView={setActiveView} />}
-        {activeView === "studio" && <StudioView />}
-        {activeView === "billing" && <BillingPage />}
-        {activeView === "settings" && <SettingsPage />}
+        {effectiveView === "dashboard" && <DashboardPage setActiveView={handleSetActiveView} />}
+        {effectiveView === "studio" && <StudioView />}
+        {effectiveView === "billing" && <BillingPage />}
+        {effectiveView === "settings" && <SettingsPage />}
         <Footer onNavigate={navigateTo} />
         <UpgradeModal open={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} />
+        <SaveDraftsAuthModal
+          open={authModalOpen}
+          onClose={closeAuthModal}
+          initialView={authModalView}
+          reason={authModalReason}
+          draftCount={history.length}
+          onLoginSuccess={(result) => {
+            logAnalyticsEvent(result.accessToken, result.user?.id, "login_completed", null);
+            applySession(result);
+          }}
+          onSignUpSuccess={(result) => {
+            if (result.user.verified && result.accessToken) {
+              logAnalyticsEvent(result.accessToken, result.user.id, "signup_completed", null);
+              applySession(result);
+            } else {
+              setAuthModalOpen(false);
+              setSession(result.user);
+              setPendingCredentials({ email: result.email, password: result.password });
+            }
+          }}
+          onUnverified={({ email, password }) => {
+            setAuthModalOpen(false);
+            setSession({ id: null, email, fullName: email.split("@")[0], verified: false, role: "user", createdAt: null });
+            setPendingCredentials({ email, password });
+          }}
+        />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-        {tourFor === session.id && (
-          <OnboardingTour setActiveView={setActiveView} setShowApiConfig={setShowApiConfig} onFinish={finishTour} />
+        {tourFor === activeTourId && (
+          <OnboardingTour setActiveView={handleSetActiveView} setShowApiConfig={setShowApiConfig} onFinish={finishTour} />
         )}
       </div>
     </AppContext.Provider>
